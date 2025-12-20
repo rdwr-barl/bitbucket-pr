@@ -1,0 +1,90 @@
+{
+  "version": "1.0.0",
+  "description": "Controls what context the AI receives when reviewing PRs",
+  
+  "repository": {
+    "enabled": true,
+    "description": "Fetch repository structure and key files for better context",
+    "maxFilesToFetch": 50,
+    "maxFileSize": 102400,
+    "includedFiles": [
+      "README.md",
+      "package.json",
+      "tsconfig.json",
+      ".eslintrc*",
+      ".prettierrc*",
+      "CONTRIBUTING.md",
+      "ARCHITECTURE.md"
+    ],
+    "includedDirectories": [
+      "src/",
+      "lib/",
+      "tests/"
+    ],
+    "excludedPatterns": [
+      "node_modules/",
+      "dist/",
+      "build/",
+      "coverage/",
+      ".git/",
+      "*.min.js",
+      "*.map"
+    ]
+  },
+
+  "pullRequest": {
+    "includeDiff": true,
+    "includeFullFileContent": true,
+    "description": "PR-specific context settings",
+    "maxDiffSize": 204800,
+    "diffContextLines": 3,
+    "includeCommitMessages": true,
+    "includeCommitHistory": false,
+    "maxCommits": 10
+  },
+
+  "files": {
+    "alwaysFetchFullFile": false,
+    "description": "Whether to fetch entire file content for changed files",
+    "maxFullFileSize": 51200,
+    "fetchSurroundingContext": true,
+    "contextLinesBefore": 10,
+    "contextLinesAfter": 10
+  },
+
+  "metadata": {
+    "includePRDescription": true,
+    "includePRTitle": true,
+    "includePRAuthor": true,
+    "includeTargetBranch": true,
+    "includeSourceBranch": true,
+    "includeReviewers": true,
+    "includePreviousComments": true,
+    "includeLinkedIssues": false
+  },
+
+  "limits": {
+    "maxContextTokens": 150000,
+    "description": "Maximum tokens to send to AI (Claude has 200k context window)",
+    "prioritizeRecent": true,
+    "truncationStrategy": "oldest-first"
+  },
+
+  "performance": {
+    "cacheRepositoryStructure": true,
+    "cacheDuration": 3600,
+    "description": "Cache repo structure for 1 hour to reduce API calls"
+  },
+
+  "customInstructions": {
+    "appendProjectSpecificContext": true,
+    "projectContextFile": "PROJECT_CONTEXT.md",
+    "description": "If PROJECT_CONTEXT.md exists in repo root, include it in context"
+  },
+
+  "notes": {
+    "quickStart": "Default settings provide full context (view-only). AI sees repo structure, changed files, and PR metadata.",
+    "minimalContext": "To reduce API calls, set repository.enabled=false and pullRequest.includeFullFileContent=false",
+    "tokenUsage": "More context = better reviews but higher API costs. Adjust limits.maxContextTokens to control cost."
+  }
+}

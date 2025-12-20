@@ -1,0 +1,225 @@
+{
+  "version": "1.0.0",
+  "description": "Configurable review checklist - customize this file to change what the AI checks",
+  "categories": [
+    {
+      "name": "Code Quality",
+      "enabled": true,
+      "weight": "high",
+      "checks": [
+        {
+          "id": "readability",
+          "description": "Code is readable with clear variable/function names",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "dry-principle",
+          "description": "No unnecessary code duplication",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "solid-principles",
+          "description": "Follows SOLID principles where applicable",
+          "enabled": true,
+          "severity": "low"
+        },
+        {
+          "id": "code-smells",
+          "description": "No obvious code smells (long methods, god classes, etc.)",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "error-handling",
+          "description": "Proper error handling and edge case coverage",
+          "enabled": true,
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "name": "Security",
+      "enabled": true,
+      "weight": "critical",
+      "checks": [
+        {
+          "id": "input-validation",
+          "description": "All user inputs are validated and sanitized",
+          "enabled": true,
+          "severity": "critical"
+        },
+        {
+          "id": "sql-injection",
+          "description": "No SQL injection vulnerabilities (use parameterized queries)",
+          "enabled": true,
+          "severity": "critical"
+        },
+        {
+          "id": "xss-prevention",
+          "description": "User input is escaped when rendered to prevent XSS",
+          "enabled": true,
+          "severity": "critical"
+        },
+        {
+          "id": "authentication",
+          "description": "Proper authentication and authorization checks",
+          "enabled": true,
+          "severity": "critical"
+        },
+        {
+          "id": "secrets-exposure",
+          "description": "No hardcoded secrets, API keys, or passwords",
+          "enabled": true,
+          "severity": "critical"
+        },
+        {
+          "id": "dependency-vulnerabilities",
+          "description": "No known vulnerable dependencies",
+          "enabled": true,
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "name": "Performance",
+      "enabled": true,
+      "weight": "medium",
+      "checks": [
+        {
+          "id": "algorithm-efficiency",
+          "description": "Algorithms are reasonably efficient (no O(n²) where O(n) is possible)",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "database-queries",
+          "description": "No N+1 query problems, proper indexing considered",
+          "enabled": true,
+          "severity": "high"
+        },
+        {
+          "id": "memory-leaks",
+          "description": "Resources are properly cleaned up (no memory leaks)",
+          "enabled": true,
+          "severity": "high"
+        },
+        {
+          "id": "caching-opportunities",
+          "description": "Caching is used where appropriate",
+          "enabled": true,
+          "severity": "low"
+        }
+      ]
+    },
+    {
+      "name": "Testing",
+      "enabled": true,
+      "weight": "high",
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "Critical functions have unit tests",
+          "enabled": true,
+          "severity": "high"
+        },
+        {
+          "id": "edge-cases",
+          "description": "Edge cases and boundary conditions are tested",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "error-paths",
+          "description": "Error handling paths are tested",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "test-quality",
+          "description": "Tests are meaningful and not brittle",
+          "enabled": true,
+          "severity": "medium"
+        }
+      ]
+    },
+    {
+      "name": "Documentation",
+      "enabled": true,
+      "weight": "medium",
+      "checks": [
+        {
+          "id": "code-comments",
+          "description": "Complex logic is explained with comments",
+          "enabled": true,
+          "severity": "low"
+        },
+        {
+          "id": "api-documentation",
+          "description": "Public APIs are documented",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "readme-updates",
+          "description": "README updated if new features or setup steps added",
+          "enabled": true,
+          "severity": "low"
+        }
+      ]
+    },
+    {
+      "name": "Project Standards",
+      "enabled": true,
+      "weight": "medium",
+      "checks": [
+        {
+          "id": "code-style",
+          "description": "Follows project code style and linting rules",
+          "enabled": true,
+          "severity": "low"
+        },
+        {
+          "id": "architecture-fit",
+          "description": "Changes fit the project's architecture patterns",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "dependency-justification",
+          "description": "New dependencies are necessary and well-maintained",
+          "enabled": true,
+          "severity": "medium"
+        },
+        {
+          "id": "backwards-compatibility",
+          "description": "Changes maintain backwards compatibility or document breaking changes",
+          "enabled": true,
+          "severity": "high"
+        }
+      ]
+    }
+  ],
+  "customChecks": [
+    {
+      "name": "Your Custom Check Category",
+      "enabled": false,
+      "weight": "medium",
+      "description": "Add your own custom checks here",
+      "checks": [
+        {
+          "id": "custom-check-1",
+          "description": "Your custom requirement",
+          "enabled": false,
+          "severity": "medium"
+        }
+      ]
+    }
+  ],
+  "notes": {
+    "weights": "critical > high > medium > low",
+    "severities": "critical > high > medium > low",
+    "customization": "Edit this file to add/remove checks or change severity levels. Set 'enabled: false' to disable any check."
+  }
+}
