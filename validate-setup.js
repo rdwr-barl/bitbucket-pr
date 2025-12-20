@@ -61,7 +61,7 @@ function checkNodeVersion() {
   header('Node.js Version');
   const version = process.version;
   const major = parseInt(version.split('.')[0].substring(1));
-  
+
   if (major >= 18) {
     pass(`Node.js ${version} (required: >=18)`);
   } else {
@@ -74,11 +74,64 @@ function checkNodeVersion() {
  */
 function checkDependencies() {
   header('Dependencies');
-  
+
   if (fs.existsSync('node_modules')) {
     pass('node_modules found');
   } else {
     fail('node_modules not found', 'Run: npm install');
+  }
+
+  // Check for key packages
+  const requiredPackages = [
+    '@anthropic-ai/sdk',
+    'express',
+    'bull',
+    'helmet',
+    'express-rate-limit',
+    'typescript'
+  ];
+
+  for (const pkg of requiredPackages) {
+    const pkgPath = path.join('node_modules', pkg);
+    if (fs.existsSync(pkgPath)) {
+      pass(`${pkg} installed`);
+    } else {
+      fail(`${pkg} not found`, 'Run: npm install');
+    }
+  }
+}
+
+/**
+ * Check TypeScript build
+ */
+function checkTypeScriptBuild() {
+  header('TypeScript Build');
+
+  if (fs.existsSync('tsconfig.json')) {
+    pass('tsconfig.json found');
+  } else {
+    fail('tsconfig.json not found');
+  }
+
+  if (fs.existsSync('dist')) {
+    pass('dist/ directory exists');
+
+    // Check key files exist
+    const distFiles = [
+      'dist/index.js',
+      'dist/constants.js',
+      'dist/types/index.js'
+    ];
+
+    for (const file of distFiles) {
+      if (fs.existsSync(file)) {
+        pass(`${file} exists`);
+      } else {
+        fail(`${file} not found`, 'Run: npm run build');
+      }
+    }
+  } else {
+    fail('dist/ not found', 'Run: npm run build');
   }
 }
 
@@ -87,22 +140,29 @@ function checkDependencies() {
  */
 function checkEnvironmentVariables() {
   header('Environment Variables');
-  
+
   const required = [
     'BITBUCKET_WORKSPACE',
     'BITBUCKET_USERNAME',
     'BITBUCKET_TOKEN',
     'ANTHROPIC_API_KEY'
   ];
-  
-  const optional = [
+
+  const requiredInProduction = [
     'WEBHOOK_SECRET',
+    'MANUAL_REVIEW_API_KEY'
+  ];
+
+  const optional = [
     'PORT',
     'NODE_ENV',
     'REDIS_HOST',
-    'REDIS_PORT'
+    'REDIS_PORT',
+    'TRUST_PROXY',
+    'QUEUE_CONCURRENCY',
+    'LOG_LEVEL'
   ];
-  
+
   // Check .env file exists
   if (fs.existsSync('.env')) {
     pass('.env file exists');
@@ -110,7 +170,7 @@ function checkEnvironmentVariables() {
     fail('.env file not found', 'Copy .env.example to .env');
     return;
   }
-  
+
   // Check required variables
   for (const varName of required) {
     if (process.env[varName]) {
@@ -119,13 +179,25 @@ function checkEnvironmentVariables() {
       fail(`${varName} is missing`, `Add ${varName} to .env`);
     }
   }
-  
+
+  // Check production-required variables
+  const isProduction = process.env.NODE_ENV === 'production';
+  for (const varName of requiredInProduction) {
+    if (process.env[varName]) {
+      pass(`${varName} is set`);
+    } else if (isProduction) {
+      fail(`${varName} is required in production`, `Add ${varName} to .env`);
+    } else {
+      warn(`${varName} not set (required in production)`, 'Generate with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+    }
+  }
+
   // Check optional variables
   for (const varName of optional) {
     if (process.env[varName]) {
       pass(`${varName} is set`);
     } else {
-      warn(`${varName} not set (optional)`, `Using default value`);
+      info(`${varName} not set (using default)`);
     }
   }
 }
@@ -135,34 +207,45 @@ function checkEnvironmentVariables() {
  */
 async function checkRedis() {
   header('Redis');
-  
+
   try {
     // Check if Redis container is running
     const output = execSync('docker-compose ps', { encoding: 'utf-8' });
-    
-    if (output.includes('Up')) {
+
+    if (output.includes('Up') || output.includes('running')) {
       pass('Redis container is running');
     } else {
       fail('Redis container is not running', 'Run: docker-compose up -d');
       return;
     }
   } catch (error) {
-    fail('Could not check Redis status', 'Make sure Docker is installed and running');
-    return;
+    warn('Could not check Redis via docker-compose', 'Make sure Docker is running or Redis is available');
   }
-  
-  // Try to connect to Redis
+
+  // Try to connect to Redis via Bull
   try {
-    const redis = require('redis');
-    const client = redis.createClient({
-      host: process.env.REDIS_HOST || 'localhost',
-      port: parseInt(process.env.REDIS_PORT || '6379')
+    const Queue = require('bull');
+    const testQueue = new Queue('test-connection', {
+      redis: {
+        host: process.env.REDIS_HOST || 'localhost',
+        port: parseInt(process.env.REDIS_PORT || '6379'),
+        maxRetriesPerRequest: 1
+      }
     });
-    
-    await client.connect();
-    await client.ping();
-    await client.quit();
-    
+
+    // Test connection by checking if queue is ready
+    await new Promise((resolve, reject) => {
+      testQueue.client.on('ready', () => {
+        resolve();
+      });
+      testQueue.client.on('error', (err) => {
+        reject(err);
+      });
+      // Timeout after 5 seconds
+      setTimeout(() => reject(new Error('Connection timeout')), 5000);
+    });
+
+    await testQueue.close();
     pass('Redis connection successful');
   } catch (error) {
     fail('Cannot connect to Redis', error.message);
@@ -174,20 +257,21 @@ async function checkRedis() {
  */
 async function checkBitbucketCredentials() {
   header('Bitbucket Credentials');
-  
+
   if (!process.env.BITBUCKET_USERNAME || !process.env.BITBUCKET_TOKEN) {
     fail('Bitbucket credentials not configured');
     return;
   }
-  
+
   try {
     const response = await axios.get('https://api.bitbucket.org/2.0/user', {
       auth: {
         username: process.env.BITBUCKET_USERNAME,
         password: process.env.BITBUCKET_TOKEN
-      }
+      },
+      timeout: 10000
     });
-    
+
     pass(`Bitbucket authenticated as: ${response.data.display_name || response.data.username}`);
     pass(`Workspace: ${process.env.BITBUCKET_WORKSPACE}`);
   } catch (error) {
@@ -204,29 +288,29 @@ async function checkBitbucketCredentials() {
  */
 async function checkAnthropicCredentials() {
   header('Anthropic API');
-  
+
   if (!process.env.ANTHROPIC_API_KEY) {
     fail('Anthropic API key not configured');
     return;
   }
-  
+
   if (!process.env.ANTHROPIC_API_KEY.startsWith('sk-ant-')) {
     warn('API key format looks unusual', 'Should start with sk-ant-');
   }
-  
+
   try {
     const Anthropic = require('@anthropic-ai/sdk');
     const client = new Anthropic({
       apiKey: process.env.ANTHROPIC_API_KEY
     });
-    
+
     // Test with a minimal request
     await client.messages.create({
       model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514',
       max_tokens: 10,
       messages: [{ role: 'user', content: 'Hi' }]
     });
-    
+
     pass('Anthropic API key is valid');
     pass(`Model: ${process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514'}`);
   } catch (error) {
@@ -245,17 +329,18 @@ async function checkAnthropicCredentials() {
  */
 function checkConfigFiles() {
   header('Configuration Files');
-  
+
   const files = [
     'config/review-instructions.md',
     'config/review-checklist.json',
-    'config/context-settings.json'
+    'config/context-settings.json',
+    'biome.json'
   ];
-  
+
   for (const file of files) {
     if (fs.existsSync(file)) {
       pass(`${file} exists`);
-      
+
       // Validate JSON files
       if (file.endsWith('.json')) {
         try {
@@ -277,21 +362,34 @@ function checkConfigFiles() {
  */
 function checkDirectoryStructure() {
   header('Directory Structure');
-  
-  const dirs = [
+
+  const srcDirs = [
     'src/services',
     'src/webhooks',
     'src/utils',
     'src/workers',
+    'src/types'
+  ];
+
+  const otherDirs = [
     'config',
     'logs'
   ];
-  
-  for (const dir of dirs) {
+
+  for (const dir of srcDirs) {
     if (fs.existsSync(dir)) {
       pass(`${dir}/ exists`);
     } else {
       fail(`${dir}/ not found`);
+    }
+  }
+
+  for (const dir of otherDirs) {
+    if (fs.existsSync(dir)) {
+      pass(`${dir}/ exists`);
+    } else {
+      warn(`${dir}/ not found`, `Creating ${dir}/`);
+      fs.mkdirSync(dir, { recursive: true });
     }
   }
 }
@@ -301,9 +399,9 @@ function checkDirectoryStructure() {
  */
 function checkPortAvailability() {
   header('Port Availability');
-  
+
   const port = process.env.PORT || 3000;
-  
+
   try {
     execSync(`lsof -i :${port}`, { encoding: 'utf-8' });
     warn(`Port ${port} is already in use`, 'Service might already be running, or change PORT in .env');
@@ -327,10 +425,13 @@ function displaySummary() {
     console.log(`${red}❌ Failed: ${failed}${reset}`);
   }
   console.log(`${'='.repeat(50)}\n`);
-  
+
   if (failed === 0) {
     console.log(`${green}🎉 All checks passed! You're ready to start the service.${reset}`);
-    console.log(`\nRun: ${blue}./start.sh${reset} or ${blue}npm start${reset}\n`);
+    console.log(`\nTo start:`);
+    console.log(`  ${blue}npm run build${reset}   # Build TypeScript`);
+    console.log(`  ${blue}npm start${reset}       # Start server`);
+    console.log(`  ${blue}npm run worker${reset}  # Start worker (another terminal)\n`);
   } else {
     console.log(`${red}⚠️  Some checks failed. Please fix the issues above.${reset}\n`);
     process.exit(1);
@@ -342,11 +443,13 @@ function displaySummary() {
  */
 async function validate() {
   console.log(`${blue}╔═══════════════════════════════════════════════╗${reset}`);
-  console.log(`${blue}║   🤖 PR Review System - Setup Validation    ║${reset}`);
+  console.log(`${blue}║   🤖 PR Review System - Setup Validation      ║${reset}`);
+  console.log(`${blue}║              v2.0 (TypeScript)                ║${reset}`);
   console.log(`${blue}╚═══════════════════════════════════════════════╝${reset}`);
-  
+
   checkNodeVersion();
   checkDependencies();
+  checkTypeScriptBuild();
   checkEnvironmentVariables();
   checkDirectoryStructure();
   checkConfigFiles();
@@ -354,7 +457,7 @@ async function validate() {
   await checkBitbucketCredentials();
   await checkAnthropicCredentials();
   checkPortAvailability();
-  
+
   displaySummary();
 }
 
