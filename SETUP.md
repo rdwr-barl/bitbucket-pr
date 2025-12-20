@@ -2,6 +2,12 @@
 
 Follow these steps to get your PR review system running in 5 minutes.
 
+## Prerequisites
+
+- **Node.js 18+** installed
+- **Docker** & Docker Compose (for Redis)
+- **npm** or **yarn**
+
 ## Step 1: Get Your Credentials
 
 ### Bitbucket Repository Access Token
@@ -32,9 +38,9 @@ Follow these steps to get your PR review system running in 5 minutes.
 # Copy example config
 cp .env.example .env
 
-# Generate webhook secret
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-# Copy the output
+# Generate secrets
+node -e "console.log('WEBHOOK_SECRET=' + require('crypto').randomBytes(32).toString('hex'))"
+node -e "console.log('MANUAL_REVIEW_API_KEY=' + require('crypto').randomBytes(32).toString('hex'))"
 
 # Edit .env and paste your credentials
 nano .env  # or use your favorite editor
@@ -48,6 +54,7 @@ BITBUCKET_USERNAME=user@company.com
 BITBUCKET_TOKEN=ATBB...your-token
 
 WEBHOOK_SECRET=abc123...your-generated-secret
+MANUAL_REVIEW_API_KEY=def456...another-secret
 
 ANTHROPIC_API_KEY=sk-ant-...your-key
 ANTHROPIC_MODEL=claude-sonnet-4-20250514
@@ -59,36 +66,63 @@ REDIS_HOST=localhost
 REDIS_PORT=6379
 ```
 
-## Step 3: Install & Start
+## Step 3: Install & Build
 
 ```bash
 # Install dependencies
 npm install
+
+# Build TypeScript
+npm run build
 
 # Start Redis
 docker-compose up -d
 
 # Verify Redis is running
 docker-compose ps
+```
 
-# Start services (choose one method)
+## Step 4: Start Services
 
-# Option A: Two terminals
+Choose one method:
+
+### Option A: Development Mode (with hot reload)
+
+```bash
+# Terminal 1: Start server
+npm run dev
+
+# Terminal 2: Start worker
+npm run worker:dev
+```
+
+### Option B: Production Mode (with PM2)
+
+```bash
+# Build first
+npm run build
+
+# Install PM2 if not installed
+npm install -g pm2
+
+# Start services
+pm2 start dist/index.js --name pr-reviewer-server
+pm2 start dist/workers/review-worker.js --name pr-reviewer-worker
+pm2 save
+pm2 logs
+```
+
+### Option C: Simple Production
+
+```bash
 # Terminal 1:
 npm start
 
 # Terminal 2:
 npm run worker
-
-# Option B: PM2 (recommended)
-npm install -g pm2
-pm2 start src/index.js --name pr-reviewer-server
-pm2 start src/workers/review-worker.js --name pr-reviewer-worker
-pm2 save
-pm2 logs
 ```
 
-## Step 4: Configure Webhook
+## Step 5: Configure Webhook
 
 ### For Production
 
@@ -119,7 +153,7 @@ ngrok http 3000
 Then configure webhook with ngrok URL:
 - **URL**: `https://abc123.ngrok.io/webhook`
 
-## Step 5: Test It!
+## Step 6: Test It!
 
 ### Option 1: Create a test PR
 
@@ -128,17 +162,18 @@ Then configure webhook with ngrok URL:
 3. Watch the logs: `pm2 logs` or `tail -f logs/combined.log`
 4. Check PR - AI comments should appear within 1-2 minutes
 
-### Option 2: Manual trigger
+### Option 2: Manual trigger (requires API key)
 
 ```bash
-# Replace with your repo name and PR ID
-curl -X POST http://localhost:3000/review/my-repo/123
+# Replace with your repo name, PR ID, and API key
+curl -X POST http://localhost:3000/review/my-repo/123 \
+  -H "X-API-KEY: your-manual-review-api-key"
 ```
 
 ### Check Status
 
 ```bash
-# Health check
+# Health check (shows Redis connection status)
 curl http://localhost:3000/health
 
 # Queue status
@@ -155,6 +190,18 @@ Your PR review bot is now running! Every new or updated PR will be automatically
 - **AI instructions**: Edit `config/review-instructions.md`
 - **Context settings**: Edit `config/context-settings.json`
 
+## 📦 Available Scripts
+
+| Script | Description |
+|--------|-------------|
+| `npm run build` | Compile TypeScript to `dist/` |
+| `npm start` | Build and start server |
+| `npm run dev` | Start server in dev mode (hot reload) |
+| `npm run worker` | Build and start worker |
+| `npm run worker:dev` | Start worker in dev mode |
+| `npm run lint` | Run Biome linter |
+| `npm run typecheck` | Type-check without building |
+
 ## ❓ Troubleshooting
 
 ### "Missing required environment variables"
@@ -162,6 +209,12 @@ Your PR review bot is now running! Every new or updated PR will be automatically
 
 ### "Redis connection failed"
 → `docker-compose up -d`
+
+### "WEBHOOK_SECRET is required in production"
+→ Set `WEBHOOK_SECRET` in `.env` when `NODE_ENV=production`
+
+### "Unauthorized" on manual review
+→ Add `X-API-KEY` header with your `MANUAL_REVIEW_API_KEY`
 
 ### Worker not processing
 → Check worker is running: `pm2 list`

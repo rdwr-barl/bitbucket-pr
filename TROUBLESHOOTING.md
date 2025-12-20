@@ -1,555 +1,315 @@
 # 🔧 Troubleshooting Guide
 
-Common issues and their solutions.
+Common issues and their solutions for the Bitbucket PR Review system.
 
-## 🚨 Startup Issues
+## Quick Diagnostics
+
+Run these first to check system health:
+
+```bash
+# 1. Check health (shows Redis status)
+curl http://localhost:3000/health
+
+# 2. Check queue status
+curl http://localhost:3000/queue/status
+
+# 3. View logs
+tail -f logs/combined.log
+
+# 4. Run validation script
+npm run validate
+```
+
+---
+
+## 🚫 Common Errors
 
 ### "Missing required environment variables"
 
-**Problem**: Service won't start, shows missing env vars.
+**Cause**: Required variables not set in `.env`
 
 **Solution**:
 ```bash
-# 1. Make sure .env exists
+# Check .env exists
 ls -la .env
 
-# 2. If not, copy from example
+# Copy from example if missing
 cp .env.example .env
 
-# 3. Edit and fill in all values
-nano .env
-
-# 4. Verify all required vars are set
-cat .env | grep -E "BITBUCKET_|ANTHROPIC_|WEBHOOK_"
+# Ensure these are set:
+# - BITBUCKET_WORKSPACE
+# - BITBUCKET_USERNAME  
+# - BITBUCKET_TOKEN
+# - ANTHROPIC_API_KEY
 ```
-
-**Required variables**:
-- `BITBUCKET_WORKSPACE`
-- `BITBUCKET_USERNAME`
-- `BITBUCKET_TOKEN`
-- `ANTHROPIC_API_KEY`
-- `WEBHOOK_SECRET`
 
 ---
 
-### "Redis connection failed" / "ECONNREFUSED"
+### "WEBHOOK_SECRET is required in production"
 
-**Problem**: Can't connect to Redis.
+**Cause**: Running with `NODE_ENV=production` but no webhook secret
 
 **Solution**:
 ```bash
-# 1. Check if Redis is running
-docker-compose ps
+# Generate a secret
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
-# 2. If not running, start it
+# Add to .env
+echo "WEBHOOK_SECRET=<generated-value>" >> .env
+```
+
+---
+
+### "Unauthorized" on manual review endpoint
+
+**Cause**: Missing or invalid API key
+
+**Solution**:
+```bash
+# Generate an API key
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+# Add to .env  
+echo "MANUAL_REVIEW_API_KEY=<generated-value>" >> .env
+
+# Include in request
+curl -X POST http://localhost:3000/review/my-repo/123 \
+  -H "X-API-KEY: <your-api-key>"
+```
+
+---
+
+### "Redis connection failed" / Health shows "degraded"
+
+**Cause**: Redis not running or unreachable
+
+**Solution**:
+```bash
+# Start Redis
 docker-compose up -d
 
-# 3. Verify it started
+# Verify it's running
+docker-compose ps
+
+# Check Redis logs
 docker-compose logs redis
 
-# 4. Test connection
-redis-cli ping
+# Test connection
+docker exec pr-reviewer-redis redis-cli ping
 # Should return: PONG
 ```
 
-**Alternative**: Check if Redis is running on different port
-```bash
-# Check what's running on 6379
-lsof -i :6379
-```
-
 ---
 
-### "Port 3000 already in use"
+### "Invalid webhook signature"
 
-**Problem**: Another service is using port 3000.
-
-**Solution 1** - Change port:
-```bash
-# Edit .env
-PORT=3001
-
-# Restart service
-pm2 restart all
-```
-
-**Solution 2** - Find and kill conflicting process:
-```bash
-# Find process using port 3000
-lsof -i :3000
-
-# Kill it (replace PID with actual process ID)
-kill -9 PID
-```
-
----
-
-## 💬 Webhook Issues
-
-### Webhook returns 401 "Invalid signature"
-
-**Problem**: Bitbucket webhook failing with 401.
+**Cause**: Secret mismatch between Bitbucket and your `.env`
 
 **Solution**:
-```bash
-# 1. Verify WEBHOOK_SECRET in .env matches Bitbucket
-cat .env | grep WEBHOOK_SECRET
-
-# 2. Go to Bitbucket webhook settings
-# 3. Update secret to match .env value
-
-# 4. Test webhook manually
-curl -X POST http://localhost:3000/webhook \
-  -H "Content-Type: application/json" \
-  -d '{"test": true}'
-```
-
-**Pro tip**: Temporarily disable signature verification for testing:
-```javascript
-// In src/webhooks/handler.js
-const secret = null; // process.env.WEBHOOK_SECRET;
-```
-(Remember to re-enable!)
+1. Go to Bitbucket repo → Settings → Webhooks
+2. Click your webhook → Edit
+3. Copy the Secret value
+4. Update `WEBHOOK_SECRET` in `.env` to match exactly
+5. Restart the server
 
 ---
 
-### No comments appearing on PRs
+### "Too many requests" / Rate limited
 
-**Problem**: Service running but no AI comments on PRs.
+**Cause**: Hit rate limit (100/min webhooks, 10/min manual)
 
-**Diagnosis checklist**:
+**Solution**:
+- Wait 1 minute for rate limit window to reset
+- For development, adjust in `src/constants.ts`:
+```typescript
+export const RATE_LIMITS = {
+  WEBHOOK: { WINDOW_MS: 60000, MAX_REQUESTS: 1000 }, // Higher limit
+  // ...
+};
+```
+
+---
+
+### Worker not processing jobs
+
+**Symptoms**: Queue shows jobs `waiting` but none `active`
+
+**Checks**:
 ```bash
-# 1. Check webhook was received
-tail -f logs/combined.log | grep "webhook"
+# 1. Is worker running?
+pm2 list  # Should see pr-reviewer-worker
 
-# 2. Check job was queued
-curl http://localhost:3000/queue/status
-
-# 3. Check worker is running
-pm2 list
-# Should show pr-reviewer-worker as "online"
-
-# 4. Check worker logs
+# 2. Check worker logs
 pm2 logs pr-reviewer-worker
 
-# 5. Check for errors
-tail -f logs/error.log
-```
+# 3. Ensure built
+npm run build
 
-**Common causes**:
-- Worker not running → `pm2 start src/workers/review-worker.js`
-- Wrong credentials → Check Bitbucket token has correct scopes
-- Rate limiting → Check logs for 429 errors
+# 4. Restart worker
+pm2 restart pr-reviewer-worker
+```
 
 ---
 
-### Webhook not triggering
+### No comments appearing on PR
 
-**Problem**: PRs created but webhook never fires.
+**Possible causes**:
+
+1. **Worker not running** - Check `pm2 list`
+2. **Job failed** - Check `curl http://localhost:3000/queue/status` for `failed > 0`
+3. **Already reviewed** - Bot skips if it already commented (look for 🤖 marker)
+4. **API error** - Check `logs/error.log`
+5. **Bitbucket token issue** - Verify token has `pullrequest:write` scope
+
+**Debug steps**:
+```bash
+# Check for errors
+grep -i error logs/combined.log | tail -20
+
+# Check job status
+curl http://localhost:3000/queue/status
+
+# Trigger manually with debug
+LOG_LEVEL=debug npm run worker:dev
+```
+
+---
+
+### "Cannot read properties of undefined" errors
+
+**Cause**: Usually missing data in webhook payload
 
 **Solution**:
 ```bash
-# 1. Check webhook is active in Bitbucket
-# Repo → Settings → Webhooks → Should show green checkmark
+# Check the full error in logs
+tail -100 logs/error.log
 
-# 2. Check webhook URL is correct
-# Should be: http://your-server:3000/webhook
-
-# 3. Test webhook manually from Bitbucket
-# Click "View requests" in webhook settings
-# Click "Send test request"
-
-# 4. For local testing, use ngrok
-ngrok http 3000
-# Use ngrok URL in Bitbucket webhook
+# Common fixes:
+# - Ensure PR hasn't been deleted
+# - Check Bitbucket webhook payload format
+# - Verify API token hasn't expired
 ```
 
 ---
 
-## 🤖 AI Review Issues
+### Claude API errors
 
-### Reviews are too slow
+**"Rate limit exceeded"**:
+- Wait and retry (built-in backoff handles this)
+- Check token usage at console.anthropic.com
+- Consider upgrading API tier
 
-**Problem**: Taking 5+ minutes to review PRs.
-
-**Solutions**:
-
-**1. Reduce context** (fastest):
-```json
-// config/context-settings.json
-{
-  "repository": {
-    "enabled": false  // Don't fetch repo structure
-  },
-  "pullRequest": {
-    "includeFullFileContent": false  // Only send diff
-  }
-}
-```
-
-**2. Increase worker concurrency**:
+**"Invalid API key"**:
 ```bash
-# .env
-QUEUE_CONCURRENCY=5  # Process 5 PRs at once
-```
+# Verify key format (should start with sk-ant-)
+echo $ANTHROPIC_API_KEY | head -c 10
 
-**3. Use faster model**:
-```bash
-# .env
-ANTHROPIC_MODEL=claude-haiku-4-5-20251001  # Faster, cheaper
-```
-
----
-
-### Reviews are incomplete or missing issues
-
-**Problem**: AI not finding obvious bugs.
-
-**Solutions**:
-
-**1. Check context is being sent**:
-```javascript
-// Add logging in src/services/claude.service.js
-console.log('Context size:', prompt.length);
-console.log('Files included:', context.filesChanged?.length);
-```
-
-**2. Increase context**:
-```json
-// config/context-settings.json
-{
-  "repository": { "enabled": true },
-  "pullRequest": { "includeFullFileContent": true }
-}
-```
-
-**3. Update review instructions**:
-```markdown
-// config/review-instructions.md
-Add specific checks for your codebase
-```
-
----
-
-### "Failed to parse review response"
-
-**Problem**: AI response can't be parsed.
-
-**Diagnosis**:
-```bash
-# Check logs for full AI response
-tail -f logs/combined.log | grep -A 50 "parse"
-```
-
-**Common causes**:
-- AI returned markdown instead of JSON
-- Response was truncated (too long)
-
-**Solutions**:
-
-**1. Increase max_tokens**:
-```javascript
-// src/services/claude.service.js
-max_tokens: 16000  // Instead of 8000
-```
-
-**2. Check prompt clarity**:
-```javascript
-// src/services/claude.service.js
-// Make sure prompt clearly asks for JSON format
-```
-
----
-
-## 🔐 Authentication Issues
-
-### "401 Unauthorized" from Bitbucket
-
-**Problem**: Bitbucket API calls failing.
-
-**Solution**:
-```bash
-# 1. Verify token is correct
-echo $BITBUCKET_TOKEN
-
-# 2. Test token manually
-curl -u username:token \
-  https://api.bitbucket.org/2.0/user
-
-# 3. Check token scopes in Bitbucket
-# Repo → Settings → Access Tokens
-# Should have: pullrequest:read, pullrequest:write, repository:read
-
-# 4. Token might be expired - create new one
-```
-
----
-
-### "403 Forbidden" from Anthropic
-
-**Problem**: Anthropic API calls failing.
-
-**Solutions**:
-```bash
-# 1. Verify API key
-echo $ANTHROPIC_API_KEY
-# Should start with sk-ant-
-
-# 2. Check API key is valid
+# Test key directly
 curl https://api.anthropic.com/v1/messages \
   -H "x-api-key: $ANTHROPIC_API_KEY" \
-  -H "anthropic-version: 2023-06-01" \
   -H "content-type: application/json" \
-  -d '{"model": "claude-sonnet-4-20250514", "max_tokens": 1024, "messages": [{"role": "user", "content": "test"}]}'
-
-# 3. Check you have API credits
-# Go to console.anthropic.com → Settings → Plans & Billing
+  -d '{"model":"claude-sonnet-4-20250514","max_tokens":10,"messages":[{"role":"user","content":"Hi"}]}'
 ```
 
 ---
 
-## 📊 Queue Issues
+### TypeScript build errors
 
-### Jobs stuck in "waiting" state
-
-**Problem**: Jobs not being processed.
-
-**Solution**:
 ```bash
-# 1. Check worker is running
-pm2 list
-pm2 logs pr-reviewer-worker
+# Clear and rebuild
+rm -rf dist/
+npm run build
 
-# 2. Restart worker
-pm2 restart pr-reviewer-worker
+# Check for type errors without building
+npm run typecheck
 
-# 3. Clear stuck jobs
-npm run clear-queue  # (need to add this script)
+# Fix linting issues
+npm run lint:fix
 ```
 
 ---
 
-### Too many failed jobs
+## 🔍 Debug Mode
 
-**Problem**: Queue shows many failed jobs.
-
-**Diagnosis**:
-```bash
-# Check failed job details
-curl http://localhost:3000/queue/status
-
-# View error logs
-tail -f logs/error.log
-```
-
-**Common causes**:
-- Rate limiting from Bitbucket/Anthropic
-- Invalid PR IDs
-- Network issues
-
-**Solutions**:
-```bash
-# 1. Increase retry count
-# .env
-QUEUE_MAX_RETRIES=5
-
-# 2. Add exponential backoff (already implemented)
-
-# 3. Check rate limits
-tail -f logs/combined.log | grep "429"
-```
-
----
-
-## 🐳 Docker Issues
-
-### Redis container won't start
-
-**Problem**: `docker-compose up` fails.
-
-**Solutions**:
-```bash
-# 1. Check logs
-docker-compose logs redis
-
-# 2. Remove and recreate
-docker-compose down
-docker-compose up -d
-
-# 3. Check port conflict
-lsof -i :6379
-
-# 4. Clean everything
-docker-compose down -v
-docker-compose up -d
-```
-
----
-
-## 📝 Logging Issues
-
-### No logs appearing
-
-**Problem**: `logs/` directory empty.
-
-**Solution**:
-```bash
-# 1. Create logs directory
-mkdir -p logs
-
-# 2. Check file permissions
-ls -la logs/
-
-# 3. Test logging
-node -e "require('./src/utils/logger').info('test')"
-cat logs/combined.log
-```
-
----
-
-### Logs too verbose / too quiet
-
-**Solution**:
-```bash
-# Adjust log level in .env
-LOG_LEVEL=debug  # For more detail
-LOG_LEVEL=warn   # For less detail
-LOG_LEVEL=info   # Default (recommended)
-
-# Restart
-pm2 restart all
-```
-
----
-
-## 🎯 Performance Issues
-
-### High memory usage
-
-**Problem**: Node process using too much RAM.
-
-**Solutions**:
-```bash
-# 1. Reduce concurrency
-# .env
-QUEUE_CONCURRENCY=1
-
-# 2. Reduce context
-# config/context-settings.json
-{
-  "repository": { "enabled": false },
-  "pullRequest": { "includeFullFileContent": false }
-}
-
-# 3. Monitor with PM2
-pm2 monit
-```
-
----
-
-### High CPU usage
-
-**Problem**: CPU constantly at 100%.
-
-**Solutions**:
-```bash
-# 1. Check what's using CPU
-pm2 monit
-
-# 2. Reduce worker concurrency
-# .env
-QUEUE_CONCURRENCY=1
-
-# 3. Check for infinite loops in logs
-tail -f logs/combined.log
-```
-
----
-
-## 🔍 Debugging Tips
-
-### Enable debug logging
+Enable verbose logging:
 
 ```bash
-# .env
+# In .env
 LOG_LEVEL=debug
-NODE_ENV=development
 
-# Restart
-pm2 restart all
-
-# Watch logs in real-time
-pm2 logs --lines 100
+# Or run directly
+LOG_LEVEL=debug npm run dev
 ```
 
 ---
 
-### Test individual components
+## 📊 Checking Logs
 
-**Test Bitbucket connection**:
+### View all logs
 ```bash
-node -e "
-const BitbucketService = require('./src/services/bitbucket.service');
-const bb = new BitbucketService();
-bb.getPullRequest('repo-slug', 123)
-  .then(pr => console.log('✅ Success:', pr.title))
-  .catch(err => console.error('❌ Error:', err.message));
-"
-```
-
-**Test Claude AI**:
-```bash
-node -e "
-const ClaudeService = require('./src/services/claude.service');
-const claude = new ClaudeService();
-claude.reviewCode({
-  prTitle: 'Test PR',
-  diff: 'test diff',
-  filesChanged: []
-}).then(r => console.log('✅ Success'))
-  .catch(err => console.error('❌ Error:', err.message));
-"
-```
-
----
-
-## 🆘 Still Having Issues?
-
-1. **Check logs**: `tail -f logs/combined.log`
-2. **Check queue**: `curl http://localhost:3000/queue/status`
-3. **Check processes**: `pm2 list`
-4. **Check Redis**: `docker-compose ps`
-5. **Restart everything**:
-   ```bash
-   ./stop.sh
-   ./start.sh
-   ```
-
----
-
-## 📚 Quick Reference
-
-```bash
-# Service management
-./start.sh              # Start everything
-./stop.sh               # Stop everything
-pm2 restart all         # Restart services
-pm2 logs                # View logs
-pm2 monit               # Monitor resources
-
-# Health checks
-curl http://localhost:3000/health
-curl http://localhost:3000/queue/status
-
-# Manual review trigger
-curl -X POST http://localhost:3000/review/repo-name/pr-id
-
-# View logs
 tail -f logs/combined.log
-tail -f logs/error.log
-
-# Redis
-docker-compose up -d    # Start
-docker-compose down     # Stop
-docker-compose logs     # View logs
 ```
+
+### View errors only
+```bash
+tail -f logs/error.log
+```
+
+### Search for specific PR
+```bash
+grep "PR.*123" logs/combined.log
+```
+
+### Search for errors
+```bash
+grep -i "error\|fail" logs/combined.log | tail -50
+```
+
+---
+
+## 🔄 Restart Procedures
+
+### Full restart
+```bash
+# Stop everything
+pm2 stop all
+
+# Rebuild
+npm run build
+
+# Start
+pm2 start all
+```
+
+### Just the worker
+```bash
+pm2 restart pr-reviewer-worker
+```
+
+### Just the server
+```bash
+pm2 restart pr-reviewer-server
+```
+
+---
+
+## 📞 Still Stuck?
+
+1. **Check this file for more solutions**: [README.md](README.md)
+2. **View full logs**: `cat logs/combined.log | less`
+3. **Run validation**: `npm run validate`
+4. **Check queue status**: `curl http://localhost:3000/queue/status`
+5. **Check health**: `curl http://localhost:3000/health`
+
+---
+
+## 📝 Support Checklist
+
+When asking for help, include:
+
+1. Output of `npm run validate`
+2. Output of `curl http://localhost:3000/health`
+3. Output of `curl http://localhost:3000/queue/status`
+4. Last 20 lines of `logs/error.log`
+5. Node version: `node --version`
+6. npm version: `npm --version`
