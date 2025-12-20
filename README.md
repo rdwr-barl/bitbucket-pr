@@ -95,7 +95,6 @@ All review logic is configurable — no code changes needed:
 - ✅ Rate limiting (100/min webhook, 10/min manual)
 - ✅ API key authentication for manual reviews
 - ✅ Security headers (Helmet)
-- ✅ No secrets in logs
 - ✅ Distributed locking (prevents race conditions)
 
 ## 📚 Documentation
