@@ -9,8 +9,8 @@ export interface EnvironmentConfig {
   BITBUCKET_WORKSPACE: string;
   BITBUCKET_USERNAME: string;
   BITBUCKET_TOKEN: string;
-  ANTHROPIC_API_KEY: string;
-  ANTHROPIC_MODEL?: string;
+  COPILOT_GITHUB_TOKEN: string;
+  COPILOT_MODEL?: string;
   WEBHOOK_SECRET?: string;
   MANUAL_REVIEW_API_KEY?: string;
   PORT?: string;

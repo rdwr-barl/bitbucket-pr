@@ -36,7 +36,7 @@ Bitbucket → Webhook → Redis Queue → Worker → Claude AI → Bitbucket Com
 - **Runtime**: Node.js 18+ / TypeScript
 - **Server**: Express.js
 - **Queue**: Bull + Redis
-- **AI**: Anthropic Claude (Sonnet 4)
+- **AI**: GitHub Copilot SDK (Claude Sonnet 4)
 - **Logging**: Winston
 - **Linting**: Biome
 
@@ -121,7 +121,7 @@ npm run validate     # Check setup requirements
 - Node.js 18+
 - Docker (for Redis)
 - Bitbucket Cloud account
-- Anthropic API key
+- GitHub Copilot subscription (Pro or Business)
 
 ## 📝 License
 

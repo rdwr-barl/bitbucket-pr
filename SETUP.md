@@ -24,13 +24,19 @@ Follow these steps to get your PR review system running in 5 minutes.
      - ✅ `repository:read`
 6. **Copy the token** - you won't see it again!
 
-### Anthropic API Key
+### GitHub Copilot Token
 
-1. Go to: https://console.anthropic.com/
-2. Sign in or create account
-3. Click **Get API Keys** or go to Settings → API Keys
-4. Click **Create Key**
-5. **Copy the API key** (starts with `sk-ant-`)
+You need a GitHub account with an active **Copilot Pro** (or Business/Enterprise) subscription.
+
+1. Go to: https://github.com/settings/tokens?type=beta
+2. Click **Generate new token** (Fine-grained)
+3. Settings:
+   - **Name**: `pr-reviewer-copilot`
+   - **Expiration**: Choose an appropriate duration
+   - **Repository access**: Public repositories (or your preference)
+   - **Permissions**: Under **Account permissions**, set **GitHub Copilot** to **Read**
+4. Click **Generate token**
+5. **Copy the token** (starts with `github_pat_` or `ghp_`)
 
 ## Step 2: Configure Environment
 
@@ -56,8 +62,8 @@ BITBUCKET_TOKEN=ATBB...your-token
 WEBHOOK_SECRET=abc123...your-generated-secret
 MANUAL_REVIEW_API_KEY=def456...another-secret
 
-ANTHROPIC_API_KEY=sk-ant-...your-key
-ANTHROPIC_MODEL=claude-sonnet-4-20250514
+COPILOT_GITHUB_TOKEN=github_pat_...your-token
+COPILOT_MODEL=claude-sonnet-4-20250514
 
 PORT=3000
 NODE_ENV=production

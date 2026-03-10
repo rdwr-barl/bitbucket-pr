@@ -16,6 +16,34 @@ services:
       timeout: 3s
       retries: 3
 
+  server:
+    build: .
+    container_name: pr-reviewer-server
+    command: node dist/index.js
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file: .env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    container_name: pr-reviewer-worker
+    command: node dist/workers/review-worker.js
+    env_file: .env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   redis-data:
     driver: local

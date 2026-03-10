@@ -12,7 +12,7 @@ const requiredEnvVars = [
   'BITBUCKET_WORKSPACE',
   'BITBUCKET_USERNAME',
   'BITBUCKET_TOKEN',
-  'ANTHROPIC_API_KEY',
+  'COPILOT_GITHUB_TOKEN',
 ];
 
 const missing = requiredEnvVars.filter((varName) => !process.env[varName]);

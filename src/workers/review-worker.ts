@@ -34,52 +34,59 @@ function sanitizeError(error: Error): Record<string, unknown> {
 }
 
 /**
- * Process review jobs
+ * Start the Copilot client and begin processing jobs
  */
-reviewQueue.process(
-  JOB_NAMES.REVIEW_PR,
-  concurrency,
-  async (job: ReviewJob): Promise<ReviewResult> => {
-    const { repoSlug, pullRequestId, event } = job.data;
+async function startWorker(): Promise<void> {
+  await reviewService.startAIClient();
 
-    logger.info('Processing review job', {
-      jobId: job.id,
-      repoSlug,
-      pullRequestId,
-      event,
-    });
+  /**
+   * Process review jobs
+   */
+  reviewQueue.process(
+    JOB_NAMES.REVIEW_PR,
+    concurrency,
+    async (job: ReviewJob): Promise<ReviewResult> => {
+      const { repoSlug, pullRequestId, event } = job.data;
 
-    try {
-      await job.progress(10);
-
-      // Get Redis client for distributed locking
-      const redisClient = getRedisClient(reviewQueue);
-
-      // Perform review with distributed locking
-      const result = await reviewService.reviewPullRequest(repoSlug, pullRequestId, redisClient);
-
-      await job.progress(100);
-
-      logger.info('Review job completed', {
+      logger.info('Processing review job', {
         jobId: job.id,
         repoSlug,
         pullRequestId,
-        result,
+        event,
       });
 
-      return result;
-    } catch (error) {
-      logger.error('Review job failed', {
-        jobId: job.id,
-        repoSlug,
-        pullRequestId,
-        ...sanitizeError(error as Error),
-      });
+      try {
+        await job.progress(10);
 
-      throw error;
-    }
-  },
-);
+        // Get Redis client for distributed locking
+        const redisClient = getRedisClient(reviewQueue);
+
+        // Perform review with distributed locking
+        const result = await reviewService.reviewPullRequest(repoSlug, pullRequestId, redisClient);
+
+        await job.progress(100);
+
+        logger.info('Review job completed', {
+          jobId: job.id,
+          repoSlug,
+          pullRequestId,
+          result,
+        });
+
+        return result;
+      } catch (error) {
+        logger.error('Review job failed', {
+          jobId: job.id,
+          repoSlug,
+          pullRequestId,
+          ...sanitizeError(error as Error),
+        });
+
+        throw error;
+      }
+    },
+  );
+}
 
 /**
  * Handle worker errors
@@ -105,6 +112,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info(`${signal} received, closing worker gracefully`);
   try {
     await reviewQueue.close();
+    await reviewService.stopAIClient();
     process.exit(0);
   } catch (error) {
     logger.error('Error during worker shutdown', sanitizeError(error as Error));
@@ -115,4 +123,12 @@ async function shutdown(signal: string): Promise<void> {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-logger.info('Review worker ready and waiting for jobs');
+// Start the worker
+startWorker()
+  .then(() => {
+    logger.info('Review worker ready and waiting for jobs');
+  })
+  .catch((error) => {
+    logger.error('Failed to start worker', sanitizeError(error as Error));
+    process.exit(1);
+  });

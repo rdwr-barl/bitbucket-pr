@@ -28,7 +28,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.32.1",
+    "@github/copilot-sdk": "^0.1.32",
     "axios": "^1.7.9",
     "bull": "^4.16.3",
     "dotenv": "^16.4.7",

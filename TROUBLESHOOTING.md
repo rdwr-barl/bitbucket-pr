@@ -40,7 +40,7 @@ cp .env.example .env
 # - BITBUCKET_WORKSPACE
 # - BITBUCKET_USERNAME  
 # - BITBUCKET_TOKEN
-# - ANTHROPIC_API_KEY
+# - COPILOT_GITHUB_TOKEN
 ```
 
 ---
@@ -192,23 +192,21 @@ tail -100 logs/error.log
 
 ---
 
-### Claude API errors
+### Copilot API errors
 
 **"Rate limit exceeded"**:
 - Wait and retry (built-in backoff handles this)
-- Check token usage at console.anthropic.com
-- Consider upgrading API tier
+- Copilot Pro allows 300 requests/month
+- Check usage at github.com/settings/copilot
 
-**"Invalid API key"**:
+**"Invalid token" or authentication errors**:
 ```bash
-# Verify key format (should start with sk-ant-)
-echo $ANTHROPIC_API_KEY | head -c 10
+# Verify token format (should start with ghp_ or github_pat_)
+echo $COPILOT_GITHUB_TOKEN | head -c 15
 
-# Test key directly
-curl https://api.anthropic.com/v1/messages \
-  -H "x-api-key: $ANTHROPIC_API_KEY" \
-  -H "content-type: application/json" \
-  -d '{"model":"claude-sonnet-4-20250514","max_tokens":10,"messages":[{"role":"user","content":"Hi"}]}'
+# Test token with GitHub API
+curl -H "Authorization: Bearer $COPILOT_GITHUB_TOKEN" \
+  https://api.github.com/user
 ```
 
 ---

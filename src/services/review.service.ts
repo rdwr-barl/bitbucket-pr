@@ -39,6 +39,20 @@ class ReviewService {
   }
 
   /**
+   * Start the AI client (must be called before processing jobs)
+   */
+  async startAIClient(): Promise<void> {
+    await this.claude.start();
+  }
+
+  /**
+   * Stop the AI client (call on graceful shutdown)
+   */
+  async stopAIClient(): Promise<void> {
+    await this.claude.stop();
+  }
+
+  /**
    * Load context settings
    */
   async loadContextSettings(): Promise<ContextSettings> {

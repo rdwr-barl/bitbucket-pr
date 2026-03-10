@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-03-10
+
+### AI Provider Migration: Anthropic SDK → GitHub Copilot SDK
+
+#### Changes
+- Replaced `@anthropic-ai/sdk` with `@github/copilot-sdk`
+- AI access now provided through GitHub Copilot subscription instead of direct Anthropic API key
+- ClaudeService now manages CopilotClient lifecycle (`start()`/`stop()`)
+- Worker startup/shutdown handles Copilot client lifecycle
+- Added prompt-level instructions for determinism and conciseness (replacing SDK-level `temperature`/`max_tokens`)
+
+#### Environment Variable Changes
+- `ANTHROPIC_API_KEY` → `COPILOT_GITHUB_TOKEN` (GitHub fine-grained PAT with Copilot permission)
+- `ANTHROPIC_MODEL` → `COPILOT_MODEL` (default: `claude-sonnet-4-20250514`)
+
+#### Breaking Changes
+- ⚠️ `ANTHROPIC_API_KEY` no longer used — set `COPILOT_GITHUB_TOKEN` instead
+- ⚠️ Requires active GitHub Copilot Pro/Business/Enterprise subscription
+- ⚠️ Token usage metrics no longer available (response length logged instead)
+- ⚠️ `temperature` and `max_tokens` no longer configurable via SDK
+
+---
+
 ## [2.0.0] - 2024-12-20
 
 ### Major Changes - TypeScript Migration & Security Enhancements

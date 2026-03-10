@@ -204,7 +204,7 @@ Control what information the AI receives. More context = better reviews but high
 BITBUCKET_WORKSPACE=your-workspace      # Bitbucket workspace slug
 BITBUCKET_USERNAME=user@company.com     # Your email
 BITBUCKET_TOKEN=ATBB...                 # Repository Access Token
-ANTHROPIC_API_KEY=sk-ant-...            # Claude API key
+COPILOT_GITHUB_TOKEN=github_pat_...     # GitHub Copilot token
 ```
 
 ### Production-Required Variables
@@ -219,7 +219,7 @@ MANUAL_REVIEW_API_KEY=another-secret    # API key for manual reviews
 ```env
 PORT=3000                               # Server port
 NODE_ENV=production                     # Environment
-ANTHROPIC_MODEL=claude-sonnet-4-20250514
+COPILOT_MODEL=claude-sonnet-4-20250514
 REDIS_HOST=localhost                    # Redis host
 REDIS_PORT=6379                         # Redis port
 QUEUE_CONCURRENCY=3                     # Concurrent reviews

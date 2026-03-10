@@ -83,7 +83,7 @@ function checkDependencies() {
 
   // Check for key packages
   const requiredPackages = [
-    '@anthropic-ai/sdk',
+    '@github/copilot-sdk',
     'express',
     'bull',
     'helmet',
@@ -145,7 +145,7 @@ function checkEnvironmentVariables() {
     'BITBUCKET_WORKSPACE',
     'BITBUCKET_USERNAME',
     'BITBUCKET_TOKEN',
-    'ANTHROPIC_API_KEY'
+    'COPILOT_GITHUB_TOKEN'
   ];
 
   const requiredInProduction = [
@@ -284,42 +284,49 @@ async function checkBitbucketCredentials() {
 }
 
 /**
- * Check Anthropic API key
+ * Check GitHub Copilot token
  */
-async function checkAnthropicCredentials() {
-  header('Anthropic API');
+async function checkCopilotCredentials() {
+  header('GitHub Copilot');
 
-  if (!process.env.ANTHROPIC_API_KEY) {
-    fail('Anthropic API key not configured');
+  if (!process.env.COPILOT_GITHUB_TOKEN) {
+    fail('Copilot GitHub token not configured');
     return;
   }
 
-  if (!process.env.ANTHROPIC_API_KEY.startsWith('sk-ant-')) {
-    warn('API key format looks unusual', 'Should start with sk-ant-');
+  if (!process.env.COPILOT_GITHUB_TOKEN.startsWith('ghp_') && !process.env.COPILOT_GITHUB_TOKEN.startsWith('github_pat_')) {
+    warn('Token format looks unusual', 'Should start with ghp_ or github_pat_');
   }
 
   try {
-    const Anthropic = require('@anthropic-ai/sdk');
-    const client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY
+    const { CopilotClient, approveAll } = require('@github/copilot-sdk');
+    const client = new CopilotClient({
+      githubToken: process.env.COPILOT_GITHUB_TOKEN,
     });
+
+    await client.start();
 
     // Test with a minimal request
-    await client.messages.create({
-      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514',
-      max_tokens: 10,
-      messages: [{ role: 'user', content: 'Hi' }]
+    const session = await client.createSession({
+      model: process.env.COPILOT_MODEL || 'claude-sonnet-4-20250514',
+      onPermissionRequest: approveAll,
     });
 
-    pass('Anthropic API key is valid');
-    pass(`Model: ${process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514'}`);
-  } catch (error) {
-    if (error.status === 401) {
-      fail('Anthropic API key is invalid', 'Check ANTHROPIC_API_KEY in .env');
-    } else if (error.status === 429) {
-      warn('Anthropic rate limit hit', 'API key is valid but rate limited');
+    const response = await session.sendAndWait({ prompt: 'Hi' }, 15000);
+    await session.disconnect();
+    await client.stop();
+
+    if (response?.data.content) {
+      pass('Copilot token is valid');
+      pass(`Model: ${process.env.COPILOT_MODEL || 'claude-sonnet-4-20250514'}`);
     } else {
-      fail('Anthropic API error', error.message);
+      warn('Copilot responded but with empty content');
+    }
+  } catch (error) {
+    if (error.message?.includes('auth') || error.message?.includes('401')) {
+      fail('Copilot token is invalid', 'Check COPILOT_GITHUB_TOKEN in .env');
+    } else {
+      fail('Copilot API error', error.message);
     }
   }
 }
@@ -455,7 +462,7 @@ async function validate() {
   checkConfigFiles();
   await checkRedis();
   await checkBitbucketCredentials();
-  await checkAnthropicCredentials();
+  await checkCopilotCredentials();
   checkPortAvailability();
 
   displaySummary();

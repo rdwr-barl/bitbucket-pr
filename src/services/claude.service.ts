@@ -1,6 +1,6 @@
-import path from 'path';
-import Anthropic from '@anthropic-ai/sdk';
-import fs from 'fs/promises';
+import path from 'node:path';
+import { CopilotClient, approveAll } from '@github/copilot-sdk';
+import fs from 'node:fs/promises';
 import { RECOMMENDATION } from '../constants';
 import type {
   AIReview,
@@ -13,23 +13,44 @@ import logger from '../utils/logger';
 import { retryWithBackoff } from '../utils/retry';
 
 class ClaudeService {
-  private apiKey: string;
   private model: string;
-  private client: Anthropic;
+  private client: CopilotClient;
 
   constructor() {
-    this.apiKey = process.env.ANTHROPIC_API_KEY || '';
-    this.model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514';
+    const githubToken = process.env.COPILOT_GITHUB_TOKEN || '';
+    this.model = process.env.COPILOT_MODEL || 'claude-sonnet-4-20250514';
 
-    if (!this.apiKey) {
-      throw new Error('Missing ANTHROPIC_API_KEY environment variable');
+    if (!githubToken) {
+      throw new Error('Missing COPILOT_GITHUB_TOKEN environment variable');
     }
 
-    this.client = new Anthropic({
-      apiKey: this.apiKey,
+    this.client = new CopilotClient({
+      githubToken,
+      autoStart: false,
     });
 
     logger.info('Claude service initialized', { model: this.model });
+  }
+
+  /**
+   * Start the Copilot client (must be called before processing jobs)
+   */
+  async start(): Promise<void> {
+    await this.client.start();
+    logger.info('Copilot client started');
+  }
+
+  /**
+   * Stop the Copilot client (call on graceful shutdown)
+   */
+  async stop(): Promise<void> {
+    const errors = await this.client.stop();
+    if (errors.length > 0) {
+      logger.warn('Errors during Copilot client shutdown', {
+        errors: errors.map((e) => e.message),
+      });
+    }
+    logger.info('Copilot client stopped');
   }
 
   /**
@@ -100,7 +121,9 @@ ${context.fullFileContents ? `## Full File Contents\n${context.fullFileContents}
 
 ---
 
-Please provide a thorough code review following the instructions and checklist above. 
+Please provide a thorough code review following the instructions and checklist above.
+
+**Important: Be deterministic and consistent in your analysis. Keep your response concise and under 8000 tokens.**
 
 **Your response must be in this exact JSON format:**
 
@@ -150,40 +173,37 @@ Be thorough but focus on the most important issues. Provide specific, actionable
   }
 
   /**
-   * Review code with Claude AI
+   * Review code with Copilot SDK
    */
   async reviewCode(context: ReviewContext): Promise<AIReview> {
     return retryWithBackoff(
       async () => {
         const prompt = await this.buildReviewPrompt(context);
 
-        logger.info('Sending review request to Claude', {
+        logger.info('Sending review request to Copilot', {
           model: this.model,
           prId: context.pullRequestId,
           contextSize: prompt.length,
         });
 
-        const response = await this.client.messages.create({
+        const session = await this.client.createSession({
           model: this.model,
-          max_tokens: 8000,
-          temperature: 0.3,
-          messages: [
-            {
-              role: 'user',
-              content: prompt,
-            },
-          ],
+          onPermissionRequest: approveAll,
         });
 
-        const contentBlock = response.content[0];
-        const reviewText = contentBlock.type === 'text' ? contentBlock.text : '';
+        try {
+          const response = await session.sendAndWait({ prompt }, 120000);
+          const reviewText = response?.data.content || '';
 
-        logger.info('Received review from Claude', {
-          prId: context.pullRequestId,
-          tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
-        });
+          logger.info('Received review from Copilot', {
+            prId: context.pullRequestId,
+            responseLength: reviewText.length,
+          });
 
-        return this.parseReviewResponse(reviewText);
+          return this.parseReviewResponse(reviewText);
+        } finally {
+          await session.disconnect();
+        }
       },
       {
         maxRetries: 2,
